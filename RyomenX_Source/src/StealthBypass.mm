@@ -1,8 +1,10 @@
 #include "StealthBypass.hpp"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <stdint.h>
 #include <string>
 
 #if defined(__APPLE__)
@@ -18,15 +20,14 @@
 #import <mach/mach.h>
 #import <stdio.h>
 #import <stdlib.h>
-#import <sys/ptrace.h>
 #import <sys/stat.h>
 #import <sys/sysctl.h>
 #import <sys/types.h>
 #import <unistd.h>
 
-#if __has_include(<sys/proc.h>)
-#import <sys/proc.h>
-#endif
+// <sys/ptrace.h> is not shipped in the iPhoneOS SDK; declare the libsystem symbol directly.
+extern "C" int ptrace(int request, pid_t pid, caddr_t addr, int data);
+
 #ifndef PT_DENY_ATTACH
 #define PT_DENY_ATTACH 31
 #endif
