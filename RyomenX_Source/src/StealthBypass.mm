@@ -28,6 +28,9 @@
 // <sys/ptrace.h> is not shipped in the iPhoneOS SDK; declare the libsystem symbol directly.
 extern "C" int ptrace(int request, pid_t pid, caddr_t addr, int data);
 
+// Optional dyld helper (iOS 13+). Weakly imported so a missing symbol cannot prevent launch.
+extern "C" const void* _dyld_get_shared_cache_range(size_t* length) __attribute__((weak_import));
+
 #ifndef PT_DENY_ATTACH
 #define PT_DENY_ATTACH 31
 #endif
@@ -191,14 +194,30 @@ static void RebindSlot(uintptr_t slot_addr, uint32_t sym_index,
 }
 
 static void RebindAllImages() {
+    const void* shared_cache_start = nullptr;
+    size_t shared_cache_len = 0;
+    if (_dyld_get_shared_cache_range) {
+        shared_cache_start = _dyld_get_shared_cache_range(&shared_cache_len);
+    }
+
     const uint32_t image_count = _dyld_image_count();
     for (uint32_t img = 0; img < image_count; ++img) {
         const auto* header = reinterpret_cast<const struct mach_header_64*>(_dyld_get_image_header(img));
         if (!header || header->magic != MH_MAGIC_64) continue;
+
+        // Only patch the main executable, injected dylibs, and embedded frameworks.
+        // System libraries inside the dyld shared cache are pre-bound and should not be touched.
+        if (shared_cache_start && shared_cache_len) {
+            const uintptr_t h = reinterpret_cast<uintptr_t>(header);
+            const uintptr_t cache_begin = reinterpret_cast<uintptr_t>(shared_cache_start);
+            if (h >= cache_begin && h < cache_begin + shared_cache_len) continue;
+        }
+
         const intptr_t slide = _dyld_get_image_vmaddr_slide(img);
 
         struct symtab_command* symtab = nullptr;
         struct dysymtab_command* dysymtab = nullptr;
+        const struct segment_command_64* linkedit_seg = nullptr;
         uintptr_t la_addr = 0, nl_addr = 0;
         uint32_t la_size = 0, nl_size = 0;
         uint32_t la_indirect = 0xffffffffu, nl_indirect = 0xffffffffu;
@@ -208,6 +227,9 @@ static void RebindAllImages() {
             const auto* lc = reinterpret_cast<const struct load_command*>(cmd);
             if (lc->cmd == LC_SEGMENT_64) {
                 const auto* seg = reinterpret_cast<const struct segment_command_64*>(lc);
+                if (std::strcmp(seg->segname, "__LINKEDIT") == 0) {
+                    linkedit_seg = seg;
+                }
                 const auto* sect = reinterpret_cast<const struct section_64*>(seg + 1);
                 for (uint32_t s = 0; s < seg->nsects; ++s, ++sect) {
                     if (std::strcmp(sect->segname, "__DATA") != 0 &&
@@ -230,16 +252,28 @@ static void RebindAllImages() {
             cmd += lc->cmdsize;
         }
 
-        if (!symtab || !dysymtab) continue;
-        const auto* nlist = reinterpret_cast<const struct nlist_64*>(static_cast<uintptr_t>(slide) + symtab->symoff);
-        const char* strtab = reinterpret_cast<const char*>(static_cast<uintptr_t>(slide) + symtab->stroff);
-        const auto* indirect_table = reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(slide) + dysymtab->indirectsymoff);
+        if (!symtab || !dysymtab || !linkedit_seg) continue;
+        if (symtab->symoff == 0 || symtab->stroff == 0 || symtab->nsyms == 0) continue;
+
+        // Correct file-offset -> virtual-address translation. This matters for
+        // dyld shared cache images where slide == 0 and symoff is cache-relative.
+        const uintptr_t linkedit_base = static_cast<uintptr_t>(slide)
+            + static_cast<uintptr_t>(linkedit_seg->vmaddr)
+            - static_cast<uintptr_t>(linkedit_seg->fileoff);
+
+        const auto* nlist = reinterpret_cast<const struct nlist_64*>(linkedit_base + symtab->symoff);
+        const char* strtab = reinterpret_cast<const char*>(linkedit_base + symtab->stroff);
+        const uint32_t* indirect_table = dysymtab->nindirectsyms
+            ? reinterpret_cast<const uint32_t*>(linkedit_base + dysymtab->indirectsymoff)
+            : nullptr;
 
         auto rebind_section = [&](uintptr_t base, uint32_t size, uint32_t indirect_base) {
             if (!base || !size || indirect_base == 0xffffffffu || !indirect_table) return;
             const uint32_t count = size / static_cast<uint32_t>(sizeof(void*));
             for (uint32_t i = 0; i < count; ++i) {
-                RebindSlot(base + i * sizeof(void*), indirect_table[indirect_base + i],
+                const uint32_t table_index = indirect_base + i;
+                if (table_index >= dysymtab->nindirectsyms) break;
+                RebindSlot(base + i * sizeof(void*), indirect_table[table_index],
                            nlist, symtab->nsyms, strtab, symtab->strsize);
             }
         };
@@ -541,6 +575,14 @@ void InstallEarlyHooks() {
     if (s_hooks_installed.exchange(true)) return;
 
 #if defined(__APPLE__)
+    // 0. Pre-resolve real libsystem implementations as a safe fallback in case a
+    //    symbol slot is not found in any image's __la_symbol_ptr/__nl_symbol_ptr.
+    for (size_t i = 0; i < kRebindSlotCount; ++i) {
+        if (*kRebinds[i].original == nullptr) {
+            *kRebinds[i].original = dlsym(RTLD_DEFAULT, kRebinds[i].name);
+        }
+    }
+
     // 1. Rebind C symbols in every loaded Mach-O image BEFORE the game's anti-cheat runs.
     RebindAllImages();
 
