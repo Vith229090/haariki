@@ -545,7 +545,8 @@ namespace Menu
         ImGui::Text("Stealth Protection: ");
         ImGui::SameLine();
         ImGui::TextColored(stealthOk ? ImVec4(0.06f, 0.73f, 0.51f, 1.0f) : ImVec4(0.93f, 0.26f, 0.30f, 1.0f),
-                           stealthOk ? "ACTIVE (Jailbreak & Dylib Masked)" : "INITIALIZING");
+                           stealthOk ? "ACTIVE (Anti-Cheat + JB Bypass)" : "INITIALIZING");
+        ImGui::TextDisabled("Hooks Installed: %zu", RyomenX::StealthBypass::GetHookCount());
 
         std::string idfv = RyomenX::StealthBypass::GetDeviceIDFV();
         ImGui::Text("Device IDFV: %s", idfv.c_str());

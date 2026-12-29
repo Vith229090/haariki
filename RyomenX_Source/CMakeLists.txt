@@ -28,7 +28,7 @@ set(SOURCES
     src/MachMemory.cpp
     src/MemoryCheats.cpp
     src/PythonBridge.cpp
-    src/Config.cpp
+    src/Config.mm
     # ImGui core & Metal backend
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_draw.cpp

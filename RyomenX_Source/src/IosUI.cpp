@@ -286,7 +286,8 @@ void RenderMainMenu() {
             ImGui::Text("Stealth Protection: ");
             ImGui::SameLine();
             ImGui::TextColored(stealth_ok ? ImVec4(0.2f, 0.9f, 0.3f, 1.0f) : ImVec4(0.9f, 0.2f, 0.2f, 1.0f),
-                               stealth_ok ? "ACTIVE (JB, Dylib & Deb Masked)" : "INITIALIZING");
+                               stealth_ok ? "ACTIVE (Anti-Cheat + JB Bypass)" : "INITIALIZING");
+            ImGui::TextDisabled("Hooks Installed: %zu", StealthBypass::GetHookCount());
 
             std::string idfv = StealthBypass::GetDeviceIDFV();
             ImGui::Text("Device ID: %s", idfv.c_str());

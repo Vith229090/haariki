@@ -24,9 +24,12 @@ Reconstructed C++17, Objective-C++, and ImGui source codebase extracted from `Ry
    - Multi-item Group Proximity Scanning (`GroupScan`) for weapon damage multipliers, zero recoil, fast reload, speed hack, fly hack, no grass, and no fall damage.
    - Background `FreezeThread` to lock player physics values continuously.
 
-4. **Stealth & Device Spoofing (`StealthBypass`)**:
-   - Hooks `NSFileManager fileExistsAtPath:` to hide jailbreak artifacts (`Cydia.app`, `Sileo.app`, `MobileSubstrate`, `/bin/bash`).
-   - Hooks `UIDevice identifierForVendor` to generate randomized UUIDs on demand for instant hardware/device unban.
+4. **Anti-Cheat / Anti-Jailbreak Bypass & Device Spoofing (`StealthBypass`)**:
+   - Installed directly in the dylib constructor (`InstallEarlyHooks()`) before the game's security checks initialize.
+   - **Mach-O symbol rebinding** (fishhook-style lazy/non-lazy pointer patching across all loaded images): `access`, `stat`, `lstat`, `fopen`, `fork`, `ptrace`, `sysctl`, `sysctlbyname`, `dlopen`, `dladdr`, `getenv`, `_dyld_get_image_name`.
+   - **Objective-C swizzling**: `NSFileManager` (`fileExistsAtPath:`, `fileExistsAtPath:isDirectory:`, `attributesOfItemAtPath:error:`, directory enumeration, readability checks), `UIApplication canOpenURL:`, `UIDevice identifierForVendor`.
+   - Masks jailbreak packages/paths (`Cydia`, `Sileo`, `Zebra`, `Filza`, `MobileSubstrate`, `TweakInject`, `libhooker`, `ellekit`, `/bin/bash`, `/etc/apt`, `/private/var/lib/cydia`, ...), jailbreak URL schemes, injection frameworks (`frida`, `cycript`, `RyomenX.dylib`, `rosauthhook.dylib`), scrubs `P_TRACED` from `sysctl` results, and neutralizes `PT_DENY_ATTACH` failures.
+   - Generates randomized vendor UUIDs on demand for instant hardware/device unban.
 
 ---
 
@@ -44,7 +47,7 @@ RyomenX_Source/
 │   ├── Menu.h                  # Eclipse White-Theme ImGui menu definitions
 │   ├── OverlayMath.hpp         # Vec2/3/4, EspBox, 2D/3D/Corner boxes
 │   ├── PythonBridge.hpp        # Python 2.7 C-API dynamic resolver
-│   └── StealthBypass.hpp       # Jailbreak hide & IDFV randomizer
+│   └── StealthBypass.hpp       # Anti-cheat/JB bypass hooks & IDFV randomizer
 ├── scripts/
 │   └── neox_battle_payload.py  # Extracted 68KB BigWorld Python engine payload
 └── src/
@@ -57,7 +60,7 @@ RyomenX_Source/
     ├── OverlayMath.cpp         # 2D/3D/Corner box geometry calculations
     ├── PythonBridge.cpp        # BigWorld Python payload execution & file sync
     ├── RyomenXOverlayView.mm   # Metal MTKView, Eclipse theme & touch passthrough
-    └── StealthBypass.mm        # Method swizzling & unban spoofing
+    └── StealthBypass.mm        # Symbol rebinding, Method swizzling & unban spoofing
 ```
 
 ---

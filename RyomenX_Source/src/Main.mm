@@ -75,9 +75,13 @@ static void AttachOverlayToWindow() {
 // Dylib Constructor: Injected automatically upon Mach-O load
 __attribute__((constructor))
 static void RyomenX_Init() {
-    // Defer initialization to main queue after UIKit and dyld have fully settled
+    // Install anti-cheat / anti-jailbreak hooks BEFORE the game's security checks run.
+    // This is idempotent and safe at Mach-O load time.
+    RyomenX::StealthBypass::InstallEarlyHooks();
+
+    // Defer UI-dependent initialization to main queue after UIKit and dyld have fully settled
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        // 1. Initialize Anti-Detection & IDFV Bypass
+        // 1. Confirm Anti-Detection & IDFV Bypass are active
         RyomenX::StealthBypass::Initialize();
 
         // 2. Setup sandbox cache directory: Library/Caches/RyomenX
